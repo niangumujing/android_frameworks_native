@@ -993,6 +993,14 @@ void SurfaceFlinger::init() FTL_FAKE_GUARD(kMainThreadContext) {
     mHasReliablePresentFences =
             !getHwComposer().hasCapability(Capability::PRESENT_FENCE_IS_NOT_RELIABLE);
 
+    // Bring up bootanimation right away so it loads its zip while we configure
+    // displays and prime the shader cache below. initBootProperties runs off
+    // this thread; bootanimation blocks waiting for SurfaceFlinger registration,
+    // so this cannot race or deadlock.
+    mInitBootPropsFuture.callOnce([this] {
+        return std::async(std::launch::async, &SurfaceFlinger::initBootProperties, this);
+    });
+
     enableLatchUnsignaledConfig = getLatchUnsignaledConfig();
 
     mAllowHwcForWFD = base::GetBoolProperty("vendor.display.vds_allow_hwc"s, false);
@@ -1118,11 +1126,6 @@ void SurfaceFlinger::init() FTL_FAKE_GUARD(kMainThreadContext) {
 
         setSchedFifo(true, kWhence);
     }
-
-    // Avoid blocking the main thread on `init` to set properties.
-    mInitBootPropsFuture.callOnce([this] {
-        return std::async(std::launch::async, &SurfaceFlinger::initBootProperties, this);
-    });
 
     initTransactionTraceWriter();
     ALOGV("Done initializing");
